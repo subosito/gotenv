@@ -4,6 +4,7 @@ package gotenv
 import (
 	"bufio"
 	"bytes"
+	"errors"
 	"fmt"
 	"io"
 	"os"
@@ -182,30 +183,26 @@ func Write(env Env, filename string) error {
 	return file.Sync()
 }
 
-// splitLines is a valid SplitFunc for a bufio.Scanner. It will split lines on CR ('\r'), LF ('\n') or CRLF (any of the three sequences).
-// If a CR is immediately followed by a LF, it is treated as a CRLF (one single line break).
-func splitLines(data []byte, atEOF bool) (advance int, token []byte, err error) {
-	if atEOF && len(data) == 0 {
-		return 0, []byte{}, bufio.ErrFinalToken
+// splitLines splits on CR, LF or CRLF, including when CR and LF arrive in separate reads.
+func splitLines() bufio.SplitFunc {
+	var afterCR bool
+	return func(data []byte, atEOF bool) (int, []byte, error) {
+		start := 0
+		if afterCR && len(data) > 0 && data[0] == '\n' {
+			start = 1
+		}
+		afterCR = false
+
+		if idx := bytes.IndexAny(data[start:], "\r\n"); idx >= 0 {
+			end := start + idx
+			afterCR = data[end] == '\r'
+			return end + 1, data[start:end], nil
+		}
+		if atEOF {
+			return len(data), data[start:], bufio.ErrFinalToken
+		}
+		return start, nil, nil
 	}
-
-	idx := bytes.IndexAny(data, "\r\n")
-	switch {
-	case atEOF && idx < 0:
-		return len(data), data, bufio.ErrFinalToken
-
-	case idx < 0:
-		return 0, nil, nil
-	}
-
-	// consume CR or LF
-	eol := idx + 1
-	// detect CRLF
-	if len(data) > eol && data[eol-1] == '\r' && data[eol] == '\n' {
-		eol++
-	}
-
-	return eol, data[:idx], nil
 }
 
 func strictParse(r io.Reader, override bool) (Env, error) {
@@ -236,9 +233,9 @@ func strictParse(r io.Reader, override bool) (Env, error) {
 		scanner = bufio.NewScanner(z)
 	}
 
-	scanner.Split(splitLines)
+	scanner.Split(splitLines())
 
-	for scanner.Scan() {
+	for lineNumber := 1; scanner.Scan(); lineNumber++ {
 		if err := scanner.Err(); err != nil {
 			return env, err
 		}
@@ -248,6 +245,7 @@ func strictParse(r io.Reader, override bool) (Env, error) {
 			continue
 		}
 
+		startLine := lineNumber
 		quote := ""
 		// look for the delimiter character
 		idx := strings.Index(line, "=")
@@ -268,6 +266,7 @@ func strictParse(r io.Reader, override bool) (Env, error) {
 		}
 		// look for the closing quote character
 		for quote != "" && scanner.Scan() {
+			lineNumber++
 			l := scanner.Text()
 			line += "\n" + l
 			idx := strings.LastIndex(l, quote)
@@ -287,7 +286,7 @@ func strictParse(r io.Reader, override bool) (Env, error) {
 
 		err := parseLine(line, env, override)
 		if err != nil {
-			return env, err
+			return env, fmt.Errorf("line %d: %w", startLine, err)
 		}
 	}
 
@@ -351,7 +350,7 @@ func parseExport(st string, env Env) error {
 
 		if len(vs) > 1 {
 			if _, ok := env[vs[1]]; !ok {
-				return fmt.Errorf("line `%s` has an unset variable", st)
+				return errors.New("export references an unset variable")
 			}
 		}
 	}
@@ -405,5 +404,5 @@ func checkFormat(s string, env Env) error {
 		return err
 	}
 
-	return fmt.Errorf("line `%s` doesn't match format", s)
+	return errors.New("invalid assignment")
 }

@@ -140,10 +140,16 @@ var errorFormats = []struct {
 	err string
 }{
 	// allows export line if you want to do it that way and checks for unset variables
-	{"OPTION_A=2\nexport OH_NO_NOT_SET", gotenv.Env{"OPTION_A": "2"}, "line `export OH_NO_NOT_SET` has an unset variable"},
+	{"OPTION_A=2\nexport OH_NO_NOT_SET", gotenv.Env{"OPTION_A": "2"}, "line 2: export references an unset variable"},
 
 	// throws an error if line format is incorrect
-	{`lol$wut`, gotenv.Env{}, "line `lol$wut` doesn't match format"},
+	{`lol$wut`, gotenv.Env{}, "line 1: invalid assignment"},
+
+	// omits the token and reports the first line of the malformed assignment
+	{"#x\r\nAPI-TOKEN=\"\r\ntest-secret-token\"", gotenv.Env{}, "line 2: invalid assignment"},
+
+	// omits the token in a malformed export after a multiline value
+	{"MESSAGE=\"first\nsecond\"\nexport API_TOKEN test-secret-token", gotenv.Env{"MESSAGE": "first\nsecond"}, "line 3: export references an unset variable"},
 }
 
 var fixtures = []struct {
@@ -237,7 +243,7 @@ func TestParse(t *testing.T) {
 func TestStrictParse(t *testing.T) {
 	for _, tt := range errorFormats {
 		env, err := gotenv.StrictParse(strings.NewReader(tt.in))
-		assert.Equal(t, tt.err, err.Error())
+		assert.EqualError(t, err, tt.err)
 		assert.Equal(t, tt.out, env)
 	}
 }
