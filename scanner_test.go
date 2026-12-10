@@ -58,7 +58,7 @@ func TestScanner(t *testing.T) {
 
 	for _, tc := range testCases {
 		s := bufio.NewScanner(strings.NewReader(tc.in))
-		s.Split(splitLines)
+		s.Split(splitLines())
 
 		i := 0
 		for s.Scan() {
