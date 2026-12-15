@@ -237,6 +237,9 @@ func strictParse(r io.Reader, override bool) (Env, error) {
 	}
 
 	scanner.Split(splitLines)
+	// Allow long values (tokens, inline certificates) beyond bufio.Scanner's
+	// default 64KiB token limit.
+	scanner.Buffer(make([]byte, 0, 64*1024), 10*1024*1024)
 
 	for scanner.Scan() {
 		if err := scanner.Err(); err != nil {
