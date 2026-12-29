@@ -495,3 +495,27 @@ QUOTED="some \"quoted\" text"`
 	assert.Nil(t, err)
 	assert.Equal(t, env, out)
 }
+
+func BenchmarkStrictParseMultiline(b *testing.B) {
+	for _, size := range []struct {
+		name  string
+		lines int
+	}{
+		{"3600", 3600},
+		{"7200", 7200},
+		{"14400", 14400},
+	} {
+		b.Run(size.name, func(b *testing.B) {
+			value := strings.Repeat("\n", size.lines)
+			input := "KEY=\"" + value + "\"\n"
+			b.ReportAllocs()
+			b.ResetTimer()
+			for i := 0; i < b.N; i++ {
+				env, err := gotenv.StrictParse(strings.NewReader(input))
+				if err != nil || env["KEY"] != value {
+					b.Fatalf("expected %d newlines, got %d bytes, err = %v", size.lines, len(env["KEY"]), err)
+				}
+			}
+		})
+	}
+}

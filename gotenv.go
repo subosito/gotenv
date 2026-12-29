@@ -266,10 +266,15 @@ func strictParse(r io.Reader, override bool) (Env, error) {
 				}
 			}
 		}
-		// look for the closing quote character
+		// Accumulate multiline values without copying the entire prefix on each line.
+		var multiline strings.Builder
 		for quote != "" && scanner.Scan() {
 			l := scanner.Text()
-			line += "\n" + l
+			if multiline.Len() == 0 {
+				multiline.WriteString(line)
+			}
+			multiline.WriteByte('\n')
+			multiline.WriteString(l)
 			idx := strings.LastIndex(l, quote)
 			if idx > 0 && l[idx-1] == '\\' {
 				// foud a matching quote character but it's escaped
@@ -285,6 +290,9 @@ func strictParse(r io.Reader, override bool) (Env, error) {
 			return env, fmt.Errorf("missing quotes")
 		}
 
+		if multiline.Len() > 0 {
+			line = multiline.String()
+		}
 		err := parseLine(line, env, override)
 		if err != nil {
 			return env, err
